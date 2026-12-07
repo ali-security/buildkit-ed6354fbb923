@@ -329,7 +329,10 @@ ARG TARGETPLATFORM
 RUN --mount=target=/root/.cache,type=cache <<EOT
   set -ex
   xx-go install "gotest.tools/gotestsum@${GOTESTSUM_VERSION}"
-  xx-go install "github.com/wadey/gocovmerge@latest"
+  # gocovmerge has no go.mod, so @latest resolves golang.org/x/tools@latest, which needs a newer Go; pin x/tools to its June 2024 release
+  (mkdir /tmp/gocovmerge && cd /tmp/gocovmerge && go mod init gocovmerge \
+    && go get github.com/wadey/gocovmerge@v0.0.0-20160331181800-b5bfa59ec0ad golang.org/x/tools@v0.22.0 \
+    && xx-go install github.com/wadey/gocovmerge)
   mkdir /out
   if ! xx-info is-cross; then
     /go/bin/gotestsum --version
