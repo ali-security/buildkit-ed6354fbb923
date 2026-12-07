@@ -187,6 +187,58 @@ func TestHTTPDefaultName(t *testing.T) {
 	ref = nil
 }
 
+func TestHTTPFilenameTraversal(t *testing.T) {
+	t.Parallel()
+	ctx := context.TODO()
+
+	hs, err := newHTTPSource(t)
+	require.NoError(t, err)
+
+	resp := httpserver.Response{
+		Etag:    identity.NewID(),
+		Content: []byte("content1"),
+	}
+	server := httpserver.NewTestServer(map[string]httpserver.Response{
+		"/foo": resp,
+	})
+	defer server.Close()
+
+	for _, tc := range []struct {
+		filename string
+		expected string
+	}{
+		{filename: "../escape-" + identity.NewID(), expected: ""},
+		{filename: "../../../escape-" + identity.NewID(), expected: ""},
+		{filename: "sub/../../escape-" + identity.NewID(), expected: ""},
+		{filename: "..", expected: "download"},
+		{filename: "../", expected: "download"},
+	} {
+		expected := tc.expected
+		if expected == "" {
+			expected = filepath.Base(tc.filename)
+		}
+
+		id := &HTTPIdentifier{URL: server.URL + "/foo", Filename: tc.filename}
+
+		h, err := hs.Resolve(ctx, id, nil, nil)
+		require.NoError(t, err)
+
+		_, _, _, _, err = h.CacheKey(ctx, nil, 0)
+		require.NoError(t, err)
+
+		ref, err := h.Snapshot(ctx, nil)
+		require.NoError(t, err)
+
+		// the downloaded file must be written inside the snapshot under its
+		// base name, never relative to a parent directory of the snapshot
+		dt, err := readFile(ctx, ref, expected)
+		require.NoError(t, err, "filename %q", tc.filename)
+		require.Equal(t, []byte("content1"), dt)
+
+		ref.Release(context.TODO())
+	}
+}
+
 func TestHTTPInvalidURL(t *testing.T) {
 	t.Parallel()
 	ctx := context.TODO()
